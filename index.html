@@ -13,13 +13,15 @@
     <div class="bg-[#122b49] text-white rounded-t-xl px-6 py-5 flex flex-col md:flex-row md:items-center md:justify-between gap-3 shadow-md">
       <div>
         <h1 class="text-xl md:text-2xl font-bold tracking-wide uppercase">Monitoring Kualitas CDB Per Sales</h1>
-        <p class="text-slate-300 text-sm mt-1">Target Kualitas: <span class="font-semibold text-white">90%</span> &bull; Update terakhir: <span id="last-updated">-</span></p>
+        <p class="text-slate-300 text-sm mt-1">
+          Target Kualitas: <span class="font-semibold text-white">90%</span> &bull;
+          Update terakhir: <span id="last-updated">-</span> &bull;
+          Klik nama sales untuk lihat breakdown
+        </p>
       </div>
-      <div class="flex items-center gap-2">
-        <button onclick="fetchData()" class="bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition cursor-pointer">
-          Refresh Data
-        </button>
-      </div>
+      <button onclick="fetchData()" class="bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition cursor-pointer">
+        Refresh Data
+      </button>
     </div>
 
     <!-- Kartu Ringkasan -->
@@ -83,9 +85,72 @@
     </div>
   </div>
 
+  <!-- Modal Breakdown Sales -->
+  <div id="detail-modal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center p-4 z-50" onclick="handleBackdropClick(event)">
+    <div class="bg-white w-full max-w-5xl max-h-[90vh] rounded-xl shadow-2xl overflow-hidden flex flex-col">
+      <!-- Modal Header -->
+      <div class="bg-[#122b49] text-white px-6 py-4 flex items-center justify-between">
+        <div>
+          <h2 id="modal-sales-name" class="text-lg md:text-xl font-bold uppercase">Detail Sales</h2>
+          <p id="modal-sales-meta" class="text-xs md:text-sm text-slate-300 mt-0.5">-</p>
+        </div>
+        <button onclick="closeModal()" class="text-slate-200 hover:text-white text-xl font-bold px-2 cursor-pointer">&times;</button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="p-5 overflow-y-auto space-y-5">
+        <!-- Ringkasan Alasan -->
+        <div>
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Ringkasan Alasan Perbaikan / Belum Dicek</h3>
+          <div id="modal-reasons" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <!-- Filter Status -->
+        <div class="flex flex-wrap gap-2">
+          <button data-filter="masalah" onclick="setModalFilter('masalah')" class="modal-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 text-white cursor-pointer">
+            Perlu Perhatian (Perbaikan &amp; Belum Dicek)
+          </button>
+          <button data-filter="perbaikan" onclick="setModalFilter('perbaikan')" class="modal-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 cursor-pointer">
+            Perbaikan
+          </button>
+          <button data-filter="belum_dicek" onclick="setModalFilter('belum_dicek')" class="modal-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 cursor-pointer">
+            Belum Dicek
+          </button>
+          <button data-filter="valid" onclick="setModalFilter('valid')" class="modal-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 cursor-pointer">
+            Valid
+          </button>
+          <button data-filter="all" onclick="setModalFilter('all')" class="modal-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 cursor-pointer">
+            Semua Data
+          </button>
+        </div>
+
+        <!-- Tabel Detail -->
+        <div class="border border-slate-200 rounded-lg overflow-x-auto">
+          <table class="w-full text-xs md:text-sm text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                <th class="py-2.5 px-3">No</th>
+                <th class="py-2.5 px-3">Tgl Input</th>
+                <th class="py-2.5 px-3">ID/Inisial</th>
+                <th class="py-2.5 px-3">Status</th>
+                <th class="py-2.5 px-3">Alasan / Kendala</th>
+                <th class="py-2.5 px-3">No HP</th>
+                <th class="py-2.5 px-3">Email</th>
+                <th class="py-2.5 px-3">Status H1 / KPB</th>
+              </tr>
+            </thead>
+            <tbody id="modal-table-body" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     const API_URL = 'https://script.google.com/macros/s/AKfycbwHPDQorA_7POq0zVrLO6lYslZEWx3W1LA68We9vNfLjHRjNBzMiH57CbBIvlH8aSQL1A/exec';
     let rawRows = [];
+    let activeSales = null;
+    let activeFilter = 'masalah';
 
     function escapeHtml(text) {
       return String(text ?? '')
@@ -103,6 +168,16 @@
       return 'bg-slate-100 text-slate-600';
     }
 
+    function getStatusBadge(statusKategori, label) {
+      if (statusKategori === 'valid') {
+        return `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">${escapeHtml(label)}</span>`;
+      }
+      if (statusKategori === 'perbaikan') {
+        return `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">${escapeHtml(label)}</span>`;
+      }
+      return `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-200 text-slate-700">${escapeHtml(label)}</span>`;
+    }
+
     function renderTable(data) {
       const tbody = document.getElementById('table-body');
       if (!data || data.length === 0) {
@@ -110,22 +185,114 @@
         return;
       }
 
-      tbody.innerHTML = data.map(row => `
-        <tr class="hover:bg-slate-50 transition">
-          <td class="py-2.5 px-4 text-left font-medium text-slate-800">${escapeHtml(row.sales)}</td>
-          <td class="py-2.5 px-3">${escapeHtml(row.total)}</td>
-          <td class="py-2.5 px-3 text-emerald-600 font-semibold">${escapeHtml(row.valid)}</td>
-          <td class="py-2.5 px-3 text-amber-600 font-semibold">${escapeHtml(row.perbaikan)}</td>
-          <td class="py-2.5 px-3 text-slate-500">${escapeHtml(row.belumDicek)}</td>
-          <td class="py-2.5 px-3 font-bold">${escapeHtml(row.kualitas)}%</td>
-          <td class="py-2.5 px-4">
-            <span class="px-2.5 py-1 rounded-full text-xs font-semibold ${getBadgeClass(row.kategori)}">
-              ${escapeHtml(row.kategori)}
-            </span>
-          </td>
-          <td class="py-2.5 px-3 text-slate-500">${escapeHtml(row.target)}%</td>
-        </tr>
-      `).join('');
+      tbody.innerHTML = data.map((row) => {
+        const idx = rawRows.findIndex(r => r.sales === row.sales);
+        return `
+          <tr class="hover:bg-slate-50 transition">
+            <td class="py-2.5 px-4 text-left font-medium">
+              <button onclick="openSalesModal(${idx})" class="text-blue-700 hover:text-blue-900 hover:underline font-semibold text-left cursor-pointer">
+                ${escapeHtml(row.sales)}
+              </button>
+            </td>
+            <td class="py-2.5 px-3">${escapeHtml(row.total)}</td>
+            <td class="py-2.5 px-3 text-emerald-600 font-semibold">${escapeHtml(row.valid)}</td>
+            <td class="py-2.5 px-3 text-amber-600 font-semibold">${escapeHtml(row.perbaikan)}</td>
+            <td class="py-2.5 px-3 text-slate-500">${escapeHtml(row.belumDicek)}</td>
+            <td class="py-2.5 px-3 font-bold">${escapeHtml(row.kualitas)}%</td>
+            <td class="py-2.5 px-4">
+              <span class="px-2.5 py-1 rounded-full text-xs font-semibold ${getBadgeClass(row.kategori)}">
+                ${escapeHtml(row.kategori)}
+              </span>
+            </td>
+            <td class="py-2.5 px-3 text-slate-500">${escapeHtml(row.target)}%</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function openSalesModal(index) {
+      if (index < 0 || !rawRows[index]) return;
+      activeSales = rawRows[index];
+
+      document.getElementById('modal-sales-name').innerText = activeSales.sales;
+      document.getElementById('modal-sales-meta').innerText =
+        `Total: ${activeSales.total} | Valid: ${activeSales.valid} | Perbaikan: ${activeSales.perbaikan} | Belum Dicek: ${activeSales.belumDicek} | Kualitas: ${activeSales.kualitas}%`;
+
+      const reasonsEl = document.getElementById('modal-reasons');
+      if (activeSales.reasonSummary && activeSales.reasonSummary.length > 0) {
+        reasonsEl.innerHTML = activeSales.reasonSummary.map(r => `
+          <span class="px-3 py-1 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200">
+            ${escapeHtml(r.alasan)} <strong>(${escapeHtml(r.jumlah)})</strong>
+          </span>
+        `).join('');
+      } else {
+        reasonsEl.innerHTML = '<span class="text-xs text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full">Semua data sales ini sudah Valid &amp; tidak ada kendala.</span>';
+      }
+
+      const defaultFilter = (activeSales.perbaikan + activeSales.belumDicek) > 0 ? 'masalah' : 'all';
+      setModalFilter(defaultFilter);
+
+      const modal = document.getElementById('detail-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function setModalFilter(filter) {
+      activeFilter = filter;
+      document.querySelectorAll('.modal-filter-btn').forEach(btn => {
+        const isActive = btn.dataset.filter === filter;
+        btn.className = isActive
+          ? 'modal-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#122b49] text-white cursor-pointer'
+          : 'modal-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer';
+      });
+      renderModalRows();
+    }
+
+    function renderModalRows() {
+      const tbody = document.getElementById('modal-table-body');
+      const items = activeSales?.items || [];
+
+      const filtered = items.filter(item => {
+        if (activeFilter === 'all') return true;
+        if (activeFilter === 'masalah') return item.statusKategori !== 'valid';
+        return item.statusKategori === activeFilter;
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="py-6 text-center text-slate-500">Tidak ada baris untuk filter ini.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(item => {
+        const reasonText = item.reasons && item.reasons.length > 0
+          ? item.reasons.map(r => `&bull; ${escapeHtml(r)}`).join('<br>')
+          : '<span class="text-emerald-600">Lengkap / Valid</span>';
+
+        return `
+          <tr class="hover:bg-slate-50 align-top">
+            <td class="py-2.5 px-3 font-medium">${escapeHtml(item.no)}</td>
+            <td class="py-2.5 px-3 whitespace-nowrap">${escapeHtml(item.tanggalInput || '-')}</td>
+            <td class="py-2.5 px-3 font-medium">${escapeHtml(item.idKonsumen)}</td>
+            <td class="py-2.5 px-3 whitespace-nowrap">${getStatusBadge(item.statusKategori, item.statusLabel)}</td>
+            <td class="py-2.5 px-3 text-rose-700">${reasonText}</td>
+            <td class="py-2.5 px-3 whitespace-nowrap">${escapeHtml(item.noHp)}</td>
+            <td class="py-2.5 px-3">${escapeHtml(item.email)}</td>
+            <td class="py-2.5 px-3 whitespace-nowrap text-slate-600">
+              H1: ${escapeHtml(item.statusH1)}<br>KPB: ${escapeHtml(item.statusKpb)}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function closeModal() {
+      const modal = document.getElementById('detail-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function handleBackdropClick(e) {
+      if (e.target.id === 'detail-modal') closeModal();
     }
 
     function filterTable() {
@@ -165,6 +332,10 @@
         tbody.innerHTML = `<tr><td colspan="8" class="py-8 text-rose-600">Terjadi kesalahan: ${escapeHtml(err.message)}</td></tr>`;
       }
     }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeModal();
+    });
 
     fetchData();
   </script>
