@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitoring Kualitas CDB Per Sales</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen p-4 md:p-8">
+
+  <div class="max-w-6xl mx-auto">
+    <!-- Header -->
+    <div class="bg-[#122b49] text-white rounded-t-xl px-6 py-5 flex flex-col md:flex-row md:items-center md:justify-between gap-3 shadow-md">
+      <div>
+        <h1 class="text-xl md:text-2xl font-bold tracking-wide uppercase">Monitoring Kualitas CDB Per Sales</h1>
+        <p class="text-slate-300 text-sm mt-1">Target Kualitas: <span class="font-semibold text-white">90%</span> &bull; Update terakhir: <span id="last-updated">-</span></p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="fetchData()" class="bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium px-4 py-2 rounded-lg transition cursor-pointer">
+          Refresh Data
+        </button>
+      </div>
+    </div>
+
+    <!-- Kartu Ringkasan -->
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-3 my-4">
+      <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
+        <p class="text-xs text-slate-500 uppercase font-semibold">Total CDB</p>
+        <p id="sum-total" class="text-2xl font-bold text-slate-800 mt-1">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
+        <p class="text-xs text-emerald-600 uppercase font-semibold">Valid</p>
+        <p id="sum-valid" class="text-2xl font-bold text-emerald-600 mt-1">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
+        <p class="text-xs text-amber-600 uppercase font-semibold">Perbaikan</p>
+        <p id="sum-perbaikan" class="text-2xl font-bold text-amber-600 mt-1">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200">
+        <p class="text-xs text-slate-500 uppercase font-semibold">Belum Dicek</p>
+        <p id="sum-belum" class="text-2xl font-bold text-slate-600 mt-1">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-lg shadow-sm border border-slate-200 col-span-2 md:col-span-1">
+        <p class="text-xs text-blue-600 uppercase font-semibold">Kualitas Total</p>
+        <p id="sum-kualitas" class="text-2xl font-bold text-blue-600 mt-1">0%</p>
+      </div>
+    </div>
+
+    <!-- Pencarian -->
+    <div class="mb-3 flex justify-between items-center">
+      <input
+        type="text"
+        id="searchInput"
+        onkeyup="filterTable()"
+        placeholder="Cari nama sales..."
+        class="w-full md:w-72 px-4 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+      />
+    </div>
+
+    <!-- Tabel Utama -->
+    <div class="bg-white rounded-b-xl rounded-t-lg shadow-md overflow-hidden border border-slate-200">
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm text-center border-collapse">
+          <thead>
+            <tr class="bg-[#1b3b63] text-white font-semibold">
+              <th class="py-3 px-4 text-left border-b border-slate-300">Sales</th>
+              <th class="py-3 px-3 border-b border-slate-300">Total CDB</th>
+              <th class="py-3 px-3 border-b border-slate-300">Valid</th>
+              <th class="py-3 px-3 border-b border-slate-300">Perbaikan</th>
+              <th class="py-3 px-3 border-b border-slate-300">Belum Dicek</th>
+              <th class="py-3 px-3 border-b border-slate-300">Kualitas CDB</th>
+              <th class="py-3 px-4 border-b border-slate-300">Kategori</th>
+              <th class="py-3 px-3 border-b border-slate-300">Target</th>
+            </tr>
+          </thead>
+          <tbody id="table-body" class="divide-y divide-slate-200">
+            <tr>
+              <td colspan="8" class="py-8 text-slate-500">Memuat data dari Google Sheets...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = 'https://script.google.com/macros/s/AKfycbwHPDQorA_7POq0zVrLO6lYslZEWx3W1LA68We9vNfLjHRjNBzMiH57CbBIvlH8aSQL1A/exec';
+    let rawRows = [];
+
+    function escapeHtml(text) {
+      return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function getBadgeClass(kategori) {
+      if (kategori === 'Excellent') return 'bg-emerald-100 text-emerald-700';
+      if (kategori === 'Good') return 'bg-blue-100 text-blue-700';
+      if (kategori === 'Improvement') return 'bg-rose-100 text-rose-700';
+      return 'bg-slate-100 text-slate-600';
+    }
+
+    function renderTable(data) {
+      const tbody = document.getElementById('table-body');
+      if (!data || data.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="py-8 text-slate-500">Belum ada data sales yang sesuai.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = data.map(row => `
+        <tr class="hover:bg-slate-50 transition">
+          <td class="py-2.5 px-4 text-left font-medium text-slate-800">${escapeHtml(row.sales)}</td>
+          <td class="py-2.5 px-3">${escapeHtml(row.total)}</td>
+          <td class="py-2.5 px-3 text-emerald-600 font-semibold">${escapeHtml(row.valid)}</td>
+          <td class="py-2.5 px-3 text-amber-600 font-semibold">${escapeHtml(row.perbaikan)}</td>
+          <td class="py-2.5 px-3 text-slate-500">${escapeHtml(row.belumDicek)}</td>
+          <td class="py-2.5 px-3 font-bold">${escapeHtml(row.kualitas)}%</td>
+          <td class="py-2.5 px-4">
+            <span class="px-2.5 py-1 rounded-full text-xs font-semibold ${getBadgeClass(row.kategori)}">
+              ${escapeHtml(row.kategori)}
+            </span>
+          </td>
+          <td class="py-2.5 px-3 text-slate-500">${escapeHtml(row.target)}%</td>
+        </tr>
+      `).join('');
+    }
+
+    function filterTable() {
+      const q = document.getElementById('searchInput').value.toLowerCase();
+      const filtered = rawRows.filter(item => String(item.sales || '').toLowerCase().includes(q));
+      renderTable(filtered);
+    }
+
+    async function fetchData() {
+      const tbody = document.getElementById('table-body');
+      tbody.innerHTML = '<tr><td colspan="8" class="py-8 text-slate-500">Mengambil data terbaru...</td></tr>';
+
+      try {
+        const res = await fetch(API_URL, { cache: 'no-store' });
+        const json = await res.json();
+
+        if (json.status !== 'success') {
+          throw new Error(json.message || 'Gagal membaca data');
+        }
+
+        rawRows = Array.isArray(json.data) ? json.data : [];
+        const summary = json.summary || {};
+
+        document.getElementById('sum-total').innerText = summary.total ?? 0;
+        document.getElementById('sum-valid').innerText = summary.valid ?? 0;
+        document.getElementById('sum-perbaikan').innerText = summary.perbaikan ?? 0;
+        document.getElementById('sum-belum').innerText = summary.belumDicek ?? 0;
+        document.getElementById('sum-kualitas').innerText = (summary.kualitas ?? 0) + '%';
+
+        const dt = json.updatedAt ? new Date(json.updatedAt) : new Date();
+        document.getElementById('last-updated').innerText = isNaN(dt.getTime())
+          ? '-'
+          : dt.toLocaleString('id-ID');
+
+        renderTable(rawRows);
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="8" class="py-8 text-rose-600">Terjadi kesalahan: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    fetchData();
+  </script>
+</body>
+</html>
