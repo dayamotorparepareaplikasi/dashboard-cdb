@@ -88,7 +88,6 @@
   <!-- Modal Breakdown Sales -->
   <div id="detail-modal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center p-4 z-50" onclick="handleBackdropClick(event)">
     <div class="bg-white w-full max-w-5xl max-h-[90vh] rounded-xl shadow-2xl overflow-hidden flex flex-col">
-      <!-- Modal Header -->
       <div class="bg-[#122b49] text-white px-6 py-4 flex items-center justify-between">
         <div>
           <h2 id="modal-sales-name" class="text-lg md:text-xl font-bold uppercase">Detail Sales</h2>
@@ -97,17 +96,14 @@
         <button onclick="closeModal()" class="text-slate-200 hover:text-white text-xl font-bold px-2 cursor-pointer">&times;</button>
       </div>
 
-      <!-- Modal Body -->
       <div class="p-5 overflow-y-auto space-y-5">
-        <!-- Ringkasan Alasan -->
         <div>
           <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Ringkasan Alasan Perbaikan / Belum Dicek</h3>
           <div id="modal-reasons" class="flex flex-wrap gap-2"></div>
         </div>
 
-        <!-- Filter Status -->
         <div class="flex flex-wrap gap-2">
-          <button data-filter="masalah" onclick="setModalFilter('masalah')" class="modal-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 text-white cursor-pointer">
+          <button data-filter="masalah" onclick="setModalFilter('masalah')" class="modal-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 cursor-pointer">
             Perlu Perhatian (Perbaikan &amp; Belum Dicek)
           </button>
           <button data-filter="perbaikan" onclick="setModalFilter('perbaikan')" class="modal-filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 cursor-pointer">
@@ -124,7 +120,6 @@
           </button>
         </div>
 
-        <!-- Tabel Detail -->
         <div class="border border-slate-200 rounded-lg overflow-x-auto">
           <table class="w-full text-xs md:text-sm text-left border-collapse">
             <thead>
@@ -186,11 +181,11 @@
       }
 
       tbody.innerHTML = data.map((row) => {
-        const idx = rawRows.findIndex(r => r.sales === row.sales);
+        const salesKey = encodeURIComponent(row.sales);
         return `
           <tr class="hover:bg-slate-50 transition">
             <td class="py-2.5 px-4 text-left font-medium">
-              <button onclick="openSalesModal(${idx})" class="text-blue-700 hover:text-blue-900 hover:underline font-semibold text-left cursor-pointer">
+              <button onclick="openSalesModalByName('${salesKey}')" class="text-blue-700 hover:text-blue-900 hover:underline font-semibold text-left cursor-pointer">
                 ${escapeHtml(row.sales)}
               </button>
             </td>
@@ -210,17 +205,19 @@
       }).join('');
     }
 
-    function openSalesModal(index) {
-      if (index < 0 || !rawRows[index]) return;
-      activeSales = rawRows[index];
+    function openSalesModalByName(encodedName) {
+      const salesName = decodeURIComponent(encodedName);
+      activeSales = rawRows.find(r => r.sales === salesName) || null;
+      if (!activeSales) return;
 
       document.getElementById('modal-sales-name').innerText = activeSales.sales;
       document.getElementById('modal-sales-meta').innerText =
         `Total: ${activeSales.total} | Valid: ${activeSales.valid} | Perbaikan: ${activeSales.perbaikan} | Belum Dicek: ${activeSales.belumDicek} | Kualitas: ${activeSales.kualitas}%`;
 
       const reasonsEl = document.getElementById('modal-reasons');
-      if (activeSales.reasonSummary && activeSales.reasonSummary.length > 0) {
-        reasonsEl.innerHTML = activeSales.reasonSummary.map(r => `
+      const reasonSummary = Array.isArray(activeSales.reasonSummary) ? activeSales.reasonSummary : [];
+      if (reasonSummary.length > 0) {
+        reasonsEl.innerHTML = reasonSummary.map(r => `
           <span class="px-3 py-1 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200">
             ${escapeHtml(r.alasan)} <strong>(${escapeHtml(r.jumlah)})</strong>
           </span>
@@ -229,8 +226,8 @@
         reasonsEl.innerHTML = '<span class="text-xs text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full">Semua data sales ini sudah Valid &amp; tidak ada kendala.</span>';
       }
 
-      const defaultFilter = (activeSales.perbaikan + activeSales.belumDicek) > 0 ? 'masalah' : 'all';
-      setModalFilter(defaultFilter);
+      const hasProblem = (Number(activeSales.perbaikan) + Number(activeSales.belumDicek)) > 0;
+      setModalFilter(hasProblem ? 'masalah' : 'all');
 
       const modal = document.getElementById('detail-modal');
       modal.classList.remove('hidden');
@@ -250,7 +247,7 @@
 
     function renderModalRows() {
       const tbody = document.getElementById('modal-table-body');
-      const items = activeSales?.items || [];
+      const items = Array.isArray(activeSales?.items) ? activeSales.items : [];
 
       const filtered = items.filter(item => {
         if (activeFilter === 'all') return true;
@@ -264,8 +261,9 @@
       }
 
       tbody.innerHTML = filtered.map(item => {
-        const reasonText = item.reasons && item.reasons.length > 0
-          ? item.reasons.map(r => `&bull; ${escapeHtml(r)}`).join('<br>')
+        const reasons = Array.isArray(item.reasons) ? item.reasons : [];
+        const reasonText = reasons.length > 0
+          ? reasons.map(r => `&bull; ${escapeHtml(r)}`).join('<br>')
           : '<span class="text-emerald-600">Lengkap / Valid</span>';
 
         return `
@@ -274,7 +272,7 @@
             <td class="py-2.5 px-3 whitespace-nowrap">${escapeHtml(item.tanggalInput || '-')}</td>
             <td class="py-2.5 px-3 font-medium">${escapeHtml(item.idKonsumen)}</td>
             <td class="py-2.5 px-3 whitespace-nowrap">${getStatusBadge(item.statusKategori, item.statusLabel)}</td>
-            <td class="py-2.5 px-3 text-rose-700">${reasonText}</td>
+            <td class="py-2.5 px-3 ${reasons.length > 0 ? 'text-rose-700' : 'text-emerald-700'}">${reasonText}</td>
             <td class="py-2.5 px-3 whitespace-nowrap">${escapeHtml(item.noHp)}</td>
             <td class="py-2.5 px-3">${escapeHtml(item.email)}</td>
             <td class="py-2.5 px-3 whitespace-nowrap text-slate-600">
